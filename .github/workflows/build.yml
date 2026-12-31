@@ -2,8 +2,7 @@ name: Build Desktop Apps
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
@@ -28,32 +27,59 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract ZIP files if any
+      # ---- 1) فك الضغط إن وُجد ZIP ----
+      - name: Extract ZIP if exists
         shell: bash
         run: |
           shopt -s nullglob
           zips=( *.zip )
           if [ ${#zips[@]} -eq 0 ]; then
-            echo "No ZIP files found, skipping extraction."
+            echo "No ZIP found, skipping."
             exit 0
           fi
           for z in "${zips[@]}"; do
             echo "Extracting $z ..."
             unzip -o "$z"
           done
+          echo "--- محتويات المجلد بعد الفك ---"
+          ls -la
 
+      # ---- 2) البحث عن requirements.txt في أي مكان ----
+      - name: Locate project root
+        id: locate
+        shell: bash
+        run: |
+          if [ -f requirements.txt ]; then
+            echo "root=." >> $GITHUB_OUTPUT
+            echo "Project root: ."
+          else
+            found=$(find . -maxdepth 3 -name requirements.txt -not -path './.git/*' | head -n 1)
+            if [ -z "$found" ]; then
+              echo "requirements.txt not found anywhere!"
+              exit 1
+            fi
+            root=$(dirname "$found")
+            echo "root=$root" >> $GITHUB_OUTPUT
+            echo "Project root: $root"
+          fi
+
+      # ---- 3) تثبيت Python ----
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
 
+      # ---- 4) تثبيت التبعيات ----
       - name: Install dependencies
+        shell: bash
+        working-directory: ${{ steps.locate.outputs.root }}
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install pyinstaller
 
+      # ---- 5) تثبيت FFmpeg ----
       - name: Install FFmpeg (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -68,9 +94,11 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y
 
+      # ---- 6) البناء ----
       - name: Build with PyInstaller (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        working-directory: ${{ steps.locate.outputs.root }}
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed `
             --name TikTokDownloader `
@@ -80,6 +108,8 @@ jobs:
 
       - name: Build with PyInstaller (macOS / Linux)
         if: runner.os != 'Windows'
+        shell: bash
+        working-directory: ${{ steps.locate.outputs.root }}
         run: |
           pyinstaller --noconfirm --clean --onefile --windowed \
             --name TikTokDownloader \
@@ -87,38 +117,25 @@ jobs:
             --hidden-import PyQt6.sip \
             main.py
 
+      # ---- 7) ضغط الناتج ----
       - name: Zip (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        working-directory: ${{ steps.locate.outputs.root }}
         run: |
-          Compress-Archive -Path dist\TikTokDownloader.exe -DestinationPath ${{ matrix.artifact_name }}.zip
+          Compress-Archive -Path dist\TikTokDownloader.exe -DestinationPath ..\${{ matrix.artifact_name }}.zip
 
       - name: Zip (macOS / Linux)
         if: runner.os != 'Windows'
+        shell: bash
+        working-directory: ${{ steps.locate.outputs.root }}
         run: |
-          cd dist && zip -r ../${{ matrix.artifact_name }}.zip ${{ matrix.exe_name }}
+          cd dist && zip -r ../../${{ matrix.artifact_name }}.zip ${{ matrix.exe_name }}
 
+      # ---- 8) رفع الناتج ----
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_name }}.zip
           retention-days: 30
-
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: write
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/**/*.zip
-          generate_release_notes: true
