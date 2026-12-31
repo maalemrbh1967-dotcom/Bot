@@ -14,9 +14,6 @@ jobs:
           - os: windows-latest
             artifact_name: TikTokDownloader-Windows
             exe_name: TikTokDownloader.exe
-          - os: macos-latest
-            artifact_name: TikTokDownloader-macOS
-            exe_name: TikTokDownloader
           - os: ubuntu-latest
             artifact_name: TikTokDownloader-Linux
             exe_name: TikTokDownloader
@@ -81,10 +78,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      - name: Install FFmpeg (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ffmpeg
-
       - name: Install FFmpeg (Windows)
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y
@@ -100,8 +93,8 @@ jobs:
             --hidden-import PyQt6.sip `
             main.py
 
-      - name: Build with PyInstaller (macOS / Linux)
-        if: runner.os != 'Windows'
+      - name: Build with PyInstaller (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         working-directory: ${{ steps.locate.outputs.root }}
         run: |
@@ -118,8 +111,8 @@ jobs:
         run: |
           Compress-Archive -Path dist\TikTokDownloader.exe -DestinationPath ..\${{ matrix.artifact_name }}.zip
 
-      - name: Zip (macOS / Linux)
-        if: runner.os != 'Windows'
+      - name: Zip (Linux)
+        if: runner.os == 'Linux'
         shell: bash
         working-directory: ${{ steps.locate.outputs.root }}
         run: |
