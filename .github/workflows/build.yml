@@ -27,24 +27,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # ---- 1) فك الضغط إن وُجد ZIP ----
-      - name: Extract ZIP if exists
+      - name: Extract ZIP files if any
         shell: bash
         run: |
           shopt -s nullglob
           zips=( *.zip )
           if [ ${#zips[@]} -eq 0 ]; then
-            echo "No ZIP found, skipping."
+            echo "No ZIP files found, skipping extraction."
             exit 0
           fi
           for z in "${zips[@]}"; do
             echo "Extracting $z ..."
-            unzip -o "$z"
+            python -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall('.')" "$z"
           done
           echo "--- محتويات المجلد بعد الفك ---"
           ls -la
 
-      # ---- 2) البحث عن requirements.txt في أي مكان ----
       - name: Locate project root
         id: locate
         shell: bash
@@ -63,14 +61,12 @@ jobs:
             echo "Project root: $root"
           fi
 
-      # ---- 3) تثبيت Python ----
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
 
-      # ---- 4) تثبيت التبعيات ----
       - name: Install dependencies
         shell: bash
         working-directory: ${{ steps.locate.outputs.root }}
@@ -79,7 +75,6 @@ jobs:
           pip install -r requirements.txt
           pip install pyinstaller
 
-      # ---- 5) تثبيت FFmpeg ----
       - name: Install FFmpeg (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -94,7 +89,6 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y
 
-      # ---- 6) البناء ----
       - name: Build with PyInstaller (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -117,7 +111,6 @@ jobs:
             --hidden-import PyQt6.sip \
             main.py
 
-      # ---- 7) ضغط الناتج ----
       - name: Zip (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -132,7 +125,6 @@ jobs:
         run: |
           cd dist && zip -r ../../${{ matrix.artifact_name }}.zip ${{ matrix.exe_name }}
 
-      # ---- 8) رفع الناتج ----
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
